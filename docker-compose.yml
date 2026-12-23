@@ -1,0 +1,40 @@
+# Full stack in one command:  docker compose up --build   ->  http://localhost:8080
+# The React app is built inside the image, so Node.js is not needed on your machine.
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: hostel_management
+      MYSQL_USER: hostel
+      MYSQL_PASSWORD: ${DB_PASSWORD:-hostel-local-only}
+    volumes:
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql:ro
+      - hostel-mysql:/var/lib/mysql
+    ports: ["127.0.0.1:3307:3306"]
+    healthcheck:
+      # Over TCP: during first-time setup MySQL only listens on its socket, so this waits for the seed data.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uhostel -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      DB_HOST: db
+      DB_NAME: hostel_management
+      DB_USER: hostel
+      DB_PASS: ${DB_PASSWORD:-hostel-local-only}
+    ports: ["127.0.0.1:8080:80"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  hostel-mysql:

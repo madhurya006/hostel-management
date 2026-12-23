@@ -1,0 +1,56 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: hostel_management
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -proot" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: pdo_mysql }
+      - name: Lint PHP
+        run: find api -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Load schema and seed data
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot hostel_management < database/schema.sql
+          mysql -h 127.0.0.1 -uroot -proot hostel_management < database/seed.sql
+      - name: API end-to-end tests
+        env: { DB_USER: root, DB_PASS: root }
+        run: |
+          php -S 127.0.0.1:8000 -t api/public api/public/index.php &
+          sleep 1
+          bash api/tests/api_test.sh
+
+  client:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: client } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 20, cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up --build -d --wait --wait-timeout 300
+      - run: curl --fail http://localhost:8080/api/health
+      - run: curl --fail --silent http://localhost:8080 | grep -qi hostel
+      - if: failure()
+        run: docker compose logs

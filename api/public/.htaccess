@@ -1,0 +1,4 @@
+# Apache (XAMPP / Docker): send every request that isn't a real file to the front controller
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]
